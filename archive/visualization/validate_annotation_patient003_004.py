@@ -28,7 +28,7 @@ from scipy import ndimage
 from skimage import io
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "pycurvelets-core" / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from generate_annotation_comparison import (  # noqa: E402
