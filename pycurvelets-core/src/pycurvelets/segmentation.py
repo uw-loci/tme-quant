@@ -6,18 +6,17 @@ from images, matching the functionality of MATLAB CurveAlign's TumorTrace and
 cell analysis modules.
 """
 
-import numpy as np
 import importlib.util
-from typing import Optional, List, Dict
-from enum import Enum
 from dataclasses import dataclass
+from enum import Enum
+from typing import Dict, List, Optional
+
+import numpy as np
 
 try:
-    from skimage import measure, filters
-    from skimage.segmentation import clear_border
-    
     # Check for morphology.erosion/dilation vs top-level
-    from skimage import morphology
+    from skimage import filters, measure, morphology
+    from skimage.segmentation import clear_border
     if hasattr(morphology, 'dilation') and hasattr(morphology, 'erosion'):
         # Modern skimage
         binary_dilation = morphology.dilation
@@ -189,8 +188,10 @@ def _segment_cellpose(image: np.ndarray, options: SegmentationOptions) -> np.nda
     """
     if not HAS_CELLPOSE:
         raise ImportError(
-            "Cellpose is not installed. Install with: pip install cellpose\n"
-            "For GPU support, also install: pip install torch"
+            "Cellpose is not installed. Install with: uv pip install cellpose "
+            "(or python -m pip install cellpose)\n"
+            "For GPU support, also install: uv pip install torch "
+            "(or python -m pip install torch)"
         )
     
     try:
@@ -198,7 +199,8 @@ def _segment_cellpose(image: np.ndarray, options: SegmentationOptions) -> np.nda
     except ImportError:
         raise ImportError(
             "Could not import CellposeModel. Make sure you have Cellpose 4.x installed.\n"
-            "Try: pip install --upgrade cellpose"
+            "Try: uv pip install --upgrade cellpose "
+            "(or python -m pip install --upgrade cellpose)"
         )
     
     # Determine model type
@@ -268,7 +270,7 @@ def _segment_stardist(image: np.ndarray, options: SegmentationOptions) -> np.nda
     if not HAS_CELLCAST:
         raise ImportError(
             "cellcast is not installed. Install with:\n"
-            "  pip install cellcast\n\n"
+            "  uv pip install cellcast  (or python -m pip install cellcast)\n\n"
             "cellcast provides StarDist 2D versatile fluo segmentation with "
             "WebGPU backend (Python 3.7+, no TensorFlow required)."
         )

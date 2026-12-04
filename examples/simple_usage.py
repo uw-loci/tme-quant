@@ -2,9 +2,9 @@
 """
 Simple usage examples for pycurvelets (manually converted API from MATLAB CurveAlign).
 
-Requires: pycurvelets-core plus a curvelet backend such as pycurvelets-fdct
-(bin/install.sh installs both).
-Run from repo root: python examples/simple_usage.py
+Requires: pycurvelets-core plus a curvelet backend. bin/install.sh installs
+core and UDCT, and also FDCT when CurveLab is under ../utils/.
+Run from repo root: uv run python examples/simple_usage.py
 """
 import numpy as np
 
@@ -53,7 +53,7 @@ def example_new_curv():
 
 
 def example_process_image():
-    """Run full process_image pipeline (requires curvelops)."""
+    """Run full process_image pipeline (requires a curvelet backend)."""
     if not HAS_PYCURVELETS:
         return
     import tempfile
@@ -73,7 +73,7 @@ def example_process_image():
         if result and "fib_feat_df" in result:
             print(f"process_image: wrote features, {len(result['fib_feat_df'])} rows")
         else:
-            print("process_image: no result (curvelops may be required)")
+            print("process_image: no result (a curvelet backend may be required)")
 
 
 if __name__ == "__main__":

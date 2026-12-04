@@ -12,9 +12,9 @@ How to read a panel, and the measured MAE / IoU tables, are in
 [BDC_ANNOTATION_COMPARISONS.md](BDC_ANNOTATION_COMPARISONS.md).
 
 ```bash
-python archive/visualization/generate_registration_comparison.py
-python archive/visualization/generate_registration_comparison_patient02.py
-python archive/visualization/generate_annotation_comparison.py
+uv run python archive/visualization/generate_registration_comparison.py
+uv run python archive/visualization/generate_registration_comparison_patient02.py
+uv run python archive/visualization/generate_annotation_comparison.py
 ```
 
 ## Registration (`pycurvelets-core/tests/artifacts/bdc_regression_viz/current/`)
