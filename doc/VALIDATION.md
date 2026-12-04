@@ -1,28 +1,25 @@
 # Validation Tests
 
-Optional parity checks against historical MATLAB reference outputs live in
-`pycurvelets-core/tests/validation/`. These checks are useful during calibration work, but they
-are intentionally kept out of default CI because they depend on a specific
-CurveLab-enabled environment and strict numerical matching to reference
-artifacts. Small implementation changes can legitimately shift values by tiny
-amounts while preserving behavior, so these tests are best run explicitly when
-you are validating parity, not on every pull request.
+Reference parity checks against historical MATLAB outputs live in
+`pycurvelets-core/tests/`. CurveLab-backed pipeline checks are opt-in because
+they require the optional `pycurvelets-fdct` backend (FFTW + CurveLab via
+`bash bin/install.sh` with CurveLab extracted under `../utils/`).
 
-Run validation tests locally when needed:
+Run the relative-angle reference check:
 
 ```bash
-pytest pycurvelets-core/tests/validation/ -v
+uv run pytest pycurvelets-core/tests/test_relative_angles.py -v
 ```
 
-Run a specific validation module:
+Run the CurveLab / FDCT curvelet parity checks (requires `pycurvelets-fdct`):
 
 ```bash
-pytest pycurvelets-core/tests/validation/test_relative_angles.py -v
+TMEQ_RUN_CURVELETS=1 uv run pytest -v \
+    pycurvelets-core/tests/test_get_ct.py \
+    pycurvelets-core/tests/test_new_curv.py \
+    pycurvelets-core/tests/test_process_image.py
+uv run pytest pycurvelets-fdct -v
 ```
 
-If the test requires CurveLab runtime setup:
-
-```bash
-source setup_curvelops_env.sh
-pytest pycurvelets-core/tests/validation/test_curvelops_final.py -v
-```
+For the git-only SHG–HE registration and tumor annotation MATLAB parity suites,
+see [MATLAB_PARITY.md](MATLAB_PARITY.md).

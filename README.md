@@ -23,7 +23,7 @@ or the `TMEQ_CURVELET_BACKEND` environment variable. New backends implement
 the `pycurvelets.backends.CurveletBackend` protocol and must pass
 `pycurvelets.backends.conformance.check_backend`.
 
-`.github/workflows/ci.yml` tests core alone, core on FDCT, and builds every project.
+`.github/workflows/ci.yml` tests core alone, core on UDCT, core on FDCT, and builds every project.
 
 ### Wheel vs sdist
 Each project builds its own wheel and sdist (`make wheel` / `make sdist`
@@ -79,9 +79,9 @@ so the MATLAB-referenced pipeline tests stay pinned to FDCT.
 
 ### Curvelet backend: FDCT (CurveLab via curvelops)
 
-FDCT needs FFTW 2.1.5 and CurveLab, then `pycurvelets-fdct`, which builds curvelops. Extract CurveLab into this repo's `utils/` directory (see [doc/INSTALL.md](doc/INSTALL.md)) and run the same script. It detects that tree, builds FFTW and CurveLab, and installs `pycurvelets-fdct` along with core and UDCT.
+FDCT needs FFTW 2.1.5 and CurveLab, then `pycurvelets-fdct`, which builds curvelops. Extract CurveLab into the sibling `../utils/` directory parallel to this repo (see [doc/INSTALL.md](doc/INSTALL.md)) and run the same script. It detects that tree, builds FFTW and CurveLab, and installs `pycurvelets-fdct` along with core and UDCT.
 
-**Prerequisites:** Check out this repo, install [uv](https://docs.astral.sh/uv/), and, for FDCT, extract CurveLab into `utils/CurveLab-<version>/`.
+**Prerequisites:** Check out this repo, install [uv](https://docs.astral.sh/uv/), and, for FDCT, extract CurveLab into `../utils/CurveLab-<version>/`.
 
 macOS/Linux:
 ```bash
@@ -166,5 +166,5 @@ Never hardcode secrets or access tokens in workflow files; always use the `secre
 
 ### Troubleshooting
 - curvelops build errors: ensure `FFTW` and `FDCT` point to your install roots and the 2D/3D libraries were built.
-- `BackendUnavailableError`: no curvelet backend is installed, or the one you asked for is missing; the message lists the installed backends and what to install. `python -c "from pycurvelets.backends import available_backends; print(available_backends())"` shows what is registered.
+- `BackendUnavailableError`: no curvelet backend is installed, or the one you asked for is missing; the message lists the installed backends and what to install. `uv run python -c "from pycurvelets.backends import available_backends; print(available_backends())"` shows what is registered.
 - Installing the repository root (`pip install git+https://github.com/uw-loci/tme-quant.git`) no longer works; install a project subdirectory instead, e.g. `pip install "pycurvelets-core @ git+https://github.com/uw-loci/tme-quant.git#subdirectory=pycurvelets-core"`.

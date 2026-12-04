@@ -5,7 +5,7 @@ UDCT backend for [pycurvelets-core](../pycurvelets-core/README.md). It wraps `cu
 Pure Python. No CurveLab or FFTW build.
 
 ```bash
-pip install -e ./pycurvelets-core -e ./pycurvelets-udct
+uv pip install -e ./pycurvelets-core -e ./pycurvelets-udct
 ```
 
 From another repository, install both subdirectories of [tme-quant](https://github.com/uw-loci/tme-quant) at the same commit. This project pins `pycurvelets-core` exactly, because the backend protocol is versioned with core.

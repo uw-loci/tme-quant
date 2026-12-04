@@ -4,9 +4,10 @@
 #
 # Installs pycurvelets-core and the pure-Python pycurvelets-udct backend into
 # the repository's .venv. CurveLab is optional. When a CurveLab source tree is
-# present under utils/CurveLab-<version>, this script also builds FFTW and
-# CurveLab and installs pycurvelets-fdct (which builds curvelops). Without
-# CurveLab, FFTW, CurveLab, and pycurvelets-fdct are skipped.
+# present under ../utils/CurveLab-<version> (parallel to the repo root), this
+# script also builds FFTW and CurveLab and installs pycurvelets-fdct (which
+# builds curvelops). Without CurveLab, FFTW, CurveLab, and pycurvelets-fdct are
+# skipped.
 #
 # Usage: bash bin/install.sh
 ################################################################################
@@ -23,7 +24,7 @@ NC='\033[0m'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-UTILS_DIR="$PROJECT_ROOT/utils"
+UTILS_DIR="${UTILS_DIR:-$(dirname "$PROJECT_ROOT")/utils}"
 VENV_DIR="$PROJECT_ROOT/.venv"
 PYTHON_VERSION="3.11"
 FFTW_VERSION="2.1.5"
@@ -172,7 +173,7 @@ check_curvelab() {
 }
 
 ################################################################################
-# Step 2: Download and build FFTW (to this repo's utils/)
+# Step 2: Download and build FFTW (to sibling ../utils/)
 ################################################################################
 setup_fftw() {
   print_header "═══════════════════════════════════════════════════════════════"

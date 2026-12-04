@@ -10,7 +10,7 @@ This project does not include a curvelet transform. Install one backend next to 
 Without a backend, registration, annotation, segmentation and preprocessing still run. `new_curv`, `get_ct` and `process_image` raise `BackendUnavailableError` and name the package to install.
 
 ```bash
-pip install -e ./pycurvelets-core
+uv pip install -e ./pycurvelets-core
 ```
 
 From another repository:
