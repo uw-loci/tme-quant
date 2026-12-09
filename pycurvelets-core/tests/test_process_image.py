@@ -229,7 +229,10 @@ def test_process_image_returns_fiber_features(test_name, test_case, tmp_path):
     assert "fib_feat_df" in results, "results should contain fib_feat_df"
     assert isinstance(results.get("images"), dict), "results should contain image arrays"
     assert all(isinstance(image, np.ndarray) for image in results["images"].values())
-    assert not list(tmp_path.glob("*.tif*")), "process_image should not write image files"
+    assert isinstance(results.get("tables"), dict), "results should contain tables"
+    assert "histogram" in results["tables"]
+    assert "fiber_features" in results["tables"]
+    assert list(tmp_path.iterdir()) == [], "process_image should not write files"
 
     fib_feat_df = results["fib_feat_df"]
 
@@ -372,7 +375,7 @@ def test_generate_overlay(test_name, test_case, tmp_path, monkeypatch):
     #   extension_point_distance, extension_point_angle,
     #   boundary_point_col, boundary_point_row
     #
-    # save_fiber_features renames most of them but keeps boundary_point_row and
+    # build_fiber_features renames most of them but keeps boundary_point_row and
     # boundary_point_col verbatim, so we can recover them from fib_feat_df directly.
     # The remaining columns are not accessed by generate_overlay, so we fill them
     # with NaN to satisfy the DataFrame shape without misrepresenting data.
@@ -395,7 +398,7 @@ def test_generate_overlay(test_name, test_case, tmp_path, monkeypatch):
     )
 
     # Reconstructing fiber_structure to be in a format that generate_overlay
-    # expects: "fiber_absolute_angle" is changed to "angle" (see save_fiber_features)
+    # expects: "fiber_absolute_angle" is changed to "angle" (see build_fiber_features)
     fiber_structure = fib_feat_df.rename(
         columns={
             "fiber_absolute_angle": "angle",
@@ -417,8 +420,6 @@ def test_generate_overlay(test_name, test_case, tmp_path, monkeypatch):
         out_curvs_flag=out_curvs_flag,
         nearest_angles=nearest_angles,
         measured_boundary=measured_boundary,
-        output_directory=str(tmp_path),
-        img_name=test_case["image_params"]["img_name"],
         fiber_mode=0,
         tif_boundary=3,
         boundary_measurement=True,

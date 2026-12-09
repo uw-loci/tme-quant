@@ -53,27 +53,27 @@ def example_new_curv():
 
 
 def example_process_image():
-    """Run full process_image pipeline (requires a curvelet backend)."""
+    """Run full process_image pipeline (requires a curvelet backend).
+
+    Results stay in memory. ``process_image_to_files`` writes them when a directory is passed.
+    """
     if not HAS_PYCURVELETS:
         return
-    import tempfile
 
     img = np.random.rand(128, 128).astype(np.float64) * 255
-    with tempfile.TemporaryDirectory() as tmp:
-        image_params = ImageInputParameters(img=img, img_name="test")
-        fiber_params = FiberAnalysisParameters(fiber_mode=0, keep=0.05)
-        output_params = OutputControlParameters(
-            output_directory=tmp,
-            make_associations=False,
-            make_map=False,
-            make_overlay=False,
-            make_feature_file=True,
-        )
-        result = process_image(image_params, fiber_params, output_params)
-        if result and "fib_feat_df" in result:
-            print(f"process_image: wrote features, {len(result['fib_feat_df'])} rows")
-        else:
-            print("process_image: no result (a curvelet backend may be required)")
+    image_params = ImageInputParameters(img=img, img_name="test")
+    fiber_params = FiberAnalysisParameters(fiber_mode=0, keep=0.05)
+    output_params = OutputControlParameters(
+        make_associations=False,
+        make_map=False,
+        make_overlay=False,
+        make_feature_file=True,
+    )
+    result = process_image(image_params, fiber_params, output_params)
+    if result and "fib_feat_df" in result:
+        print(f"process_image: {len(result['fib_feat_df'])} feature rows in memory")
+    else:
+        print("process_image: no result (a curvelet backend may be required)")
 
 
 if __name__ == "__main__":
