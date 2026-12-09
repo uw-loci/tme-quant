@@ -214,3 +214,42 @@ def test_register_then_annotate_end_to_end_smoke() -> None:
     assert mask.dtype == np.bool_
     assert int(mask.sum()) > 0
     assert str(debug["annotation_method"][0]) == "rgb_kmeans"
+
+
+def test_tumor_annotation_does_not_save_by_default(tmp_path, monkeypatch):
+    """The library entry point returns the mask and leaves the disk alone."""
+    import pycurvelets.tumor_annotation_from_HE as annotation
+    from pycurvelets.tumor_annotation_from_HE import BDcreationHE
+
+    monkeypatch.setattr(
+        annotation,
+        "_load_he",
+        lambda path: np.zeros((4, 4, 3), dtype=np.uint8),
+    )
+    monkeypatch.setattr(
+        annotation,
+        "annotate_he_kmeans",
+        lambda *args, **kwargs: (
+            np.zeros((4, 4), dtype=bool),
+            {"BDmask": np.zeros((4, 4), dtype=np.uint8)},
+        ),
+    )
+    saved = []
+    monkeypatch.setattr(
+        annotation, "_save_mask", lambda path, image: saved.append(path)
+    )
+    params = TumorAnnotationFromHEParameters(
+        HEfilepath=str(tmp_path),
+        HEfilename="patient.tif",
+        pixelpermicron=2.0,
+    )
+
+    mask = tumor_annotation_from_he(params)
+
+    assert params.SHGfilepath == ""
+    assert mask.dtype == np.bool_
+    assert saved == []
+    assert list(tmp_path.iterdir()) == []
+
+    BDcreationHE(params)
+    assert saved, "BDcreationHE keeps the MATLAB script's save behavior"

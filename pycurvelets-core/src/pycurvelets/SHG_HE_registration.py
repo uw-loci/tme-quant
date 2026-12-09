@@ -604,7 +604,7 @@ def _shg_he_registration_core(
 
 def shg_he_registration(
     params: SHGHERegistrationParameters | dict[str, Any],
-    save_output: bool = True,
+    save_output: bool = False,
     return_debug: bool = False,
 ) -> np.ndarray | tuple[np.ndarray, dict[str, Any]]:
     """Register an H&E image onto its SHG partner.
@@ -621,7 +621,7 @@ def shg_he_registration(
     params : SHGHERegistrationParameters or dict
         Paths, resolution, pipeline, and (for reg2) the collagen mask.
     save_output : bool, optional
-        Write the registered TIFF. Default is true.
+        Write the registered TIFF. Default is false.
     return_debug : bool, optional
         When true, also return the debug dict. ``debug['registration_backend']``
         is ``'itk_v3_matlab_parity'``. The rest of the dict holds the affine,
