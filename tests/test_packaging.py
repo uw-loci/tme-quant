@@ -2,8 +2,9 @@
 
 Wheel
     ``pip install tme-quant`` / ``python -m build --wheel``
-    Only ``src/`` (``pycurvelets``, ``napari_curvealign``) plus package data
-    (``napari.yaml``, ``data/*.npz``).
+    Only ``src/pycurvelets`` plus package data (``data/*.npz``). The napari
+    and Fiji plugins live in uw-loci/napari-curvealign and
+    uw-loci/fiji-curvealign.
 
 sdist
     ``pip install tme-quant --no-binary tme-quant`` / ``python -m build --sdist``
@@ -64,3 +65,22 @@ def test_setuptools_wheel_is_src_only() -> None:
     text = (ROOT / "pyproject.toml").read_text()
     assert 'where = ["src"]' in text
     assert "pycurvelets = [\"data/*.npz\"]" in text
+
+
+def test_napari_plugin_is_not_shipped() -> None:
+    plugin = ROOT / "src" / "napari_curvealign"
+    # A checkout that previously imported the plugin can keep the directory
+    # after git deletes the tracked files: __pycache__ is untracked, and git
+    # leaves a directory that still contains untracked files. Those leftovers
+    # are not part of the package. Any real plugin source still fails.
+    leftovers = []
+    if plugin.exists():
+        leftovers = [
+            path.relative_to(ROOT)
+            for path in plugin.rglob("*")
+            if path.is_file()
+            and path.suffix != ".pyc"
+            and "__pycache__" not in path.parts
+        ]
+    assert leftovers == [], f"napari plugin files still present: {leftovers}"
+    assert "napari" not in (ROOT / "pyproject.toml").read_text()
