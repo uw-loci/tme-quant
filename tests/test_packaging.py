@@ -68,5 +68,19 @@ def test_setuptools_wheel_is_src_only() -> None:
 
 
 def test_napari_plugin_is_not_shipped() -> None:
-    assert not (ROOT / "src" / "napari_curvealign").exists()
+    plugin = ROOT / "src" / "napari_curvealign"
+    # A checkout that previously imported the plugin can keep the directory
+    # after git deletes the tracked files: __pycache__ is untracked, and git
+    # leaves a directory that still contains untracked files. Those leftovers
+    # are not part of the package. Any real plugin source still fails.
+    leftovers = []
+    if plugin.exists():
+        leftovers = [
+            path.relative_to(ROOT)
+            for path in plugin.rglob("*")
+            if path.is_file()
+            and path.suffix != ".pyc"
+            and "__pycache__" not in path.parts
+        ]
+    assert leftovers == [], f"napari plugin files still present: {leftovers}"
     assert "napari" not in (ROOT / "pyproject.toml").read_text()
