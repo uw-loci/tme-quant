@@ -65,11 +65,11 @@ def process_image(
 
     output_params : OutputControlParameters
         Output generation control flags including:
-        - output_directory : str - Directory where results will be saved
-        - make_associations : bool - Generate association plots between boundary and fibers
+        - output_directory : str or None - Ignored here. File helpers use it as the save directory.
+        - make_associations : bool - Draw association lines on the overlay
         - make_map : bool - Generate heatmap
         - make_overlay : bool - Generate curvelet overlay figure
-        - make_feature_file : bool - Generate feature file
+        - make_feature_file : bool - Include the fiber-feature table in the result
 
     boundary_params : BoundaryParameters, optional
         Boundary analysis parameters including:
@@ -94,11 +94,17 @@ def process_image(
     Returns
     -------
     dict or None
-        Returns processing results if successful:
+        Returns processing results if fibers were found:
+        - 'image_name': str - Name used in output filenames, including a slice suffix when needed
+        - 'slice_num': int
+        - 'num_sections': int
         - 'images': dict[str, ndarray] for requested image results
+        - 'tables': dict[str, DataFrame] for histogram, fiber features, heatmap values, and boundary tables
+        - 'boundary_roi_details': dict[int, DataFrame] - Per-ROI measurement tables, keyed by 1-based ROI index
         - 'fib_feat_df': pd.DataFrame (if make_feature_file is True)
-            Fiber features dataframe with all computed features
-        Returns None if processing failed.
+            Alias of tables['fiber_features']
+        Returns None if no fibers were found or the boundary mode is not implemented.
+        This function does not create directories or write files.
 
     Notes
     -----
@@ -122,8 +128,6 @@ def process_image(
     fire_directory = fiber_params.fire_directory
     backend = fiber_params.backend
 
-    output_directory = output_params.output_directory
-    os.makedirs(output_directory, exist_ok=True)
     make_associations = output_params.make_associations
     make_map = output_params.make_map
     make_overlay = output_params.make_overlay
@@ -208,6 +212,9 @@ def process_image(
     measured_boundary = None
     nearest_angles = None
     in_curvs_flag = None
+    boundary_measurements = None
+    boundary_summary = None
+    boundary_roi_details = {}
     bins = np.arange(2.5, 180, 5)  # Default bins for histogram
 
     # Get features correlating fibers to boundaries
@@ -222,19 +229,15 @@ def process_image(
 
             # Process ROIs in parallel only if coordinates are available
             if coordinates is not None and len(coordinates) > 0:
-                # The spreadsheets are written inside the call. The frames are
-                # not used again by this function.
                 (
-                    _roi_measurement_details,
-                    _roi_summary_details,
-                    _save_boundary_width_measurements,
+                    boundary_measurements,
+                    boundary_summary,
+                    boundary_roi_details,
                 ) = process_tiff_boundary_rois(
                     coordinates=coordinates,
                     fiber_structure=fiber_structure,
                     distance_threshold=distance_threshold,
                     img=img,
-                    output_directory=output_directory,
-                    img_name=img_name,
                 )
             else:
                 # No ROI processing when coordinates not available
@@ -276,10 +279,10 @@ def process_image(
 
         bins = np.arange(2.5, 180, 5)  # 2.5:5:177.5
 
-    # Save fiber features if make_feature_file is enabled
+    # Build fiber features when requested. The table stays in memory.
     fib_feat_df = None
     if make_feature_file:
-        fib_feat_df = save_fiber_features(
+        fib_feat_df = build_fiber_features(
             fiber_structure=fiber_structure,
             fiber_key=fiber_key,
             total_length_list=total_length_list,
@@ -290,25 +293,19 @@ def process_image(
             alignment_df=alignment_df,
             measured_boundary=measured_boundary,
             boundary_measurement=boundary_measurement,
-            output_directory=output_directory,
-            img_name=img_name,
-            num_sections=num_sections,
-            slice_num=slice_num,
         )
 
-    # Create and save histogram of angles
-    save_histogram(
+    histogram = compute_histogram(
         fiber_structure=fiber_structure,
         nearest_angles=nearest_angles,
         in_curvs_flag=in_curvs_flag,
         boundary_measurement=boundary_measurement,
         tif_boundary=tif_boundary,
         bins=bins,
-        output_directory=output_directory,
-        img_name=img_name,
     )
 
     images = {}
+    heatmap_values = None
 
     # Inverse curvelet transform (only for curvelet mode)
     if fiber_mode == 0:
@@ -338,8 +335,6 @@ def process_image(
                 else fiber_structure["angle"].values
             ),
             measured_boundary=measured_boundary if boundary_measurement else None,
-            output_directory=output_directory,
-            img_name=img_name,
             fiber_mode=fiber_mode,
             tif_boundary=tif_boundary,
             boundary_measurement=boundary_measurement,
@@ -349,7 +344,7 @@ def process_image(
 
     # Generate heatmap if requested
     if make_map:
-        images["heatmap"] = generate_heatmap(
+        heatmap, heatmap_values = generate_heatmap(
             img=img,
             fiber_structure=fiber_structure,
             in_curvs_flag=(
@@ -363,21 +358,126 @@ def process_image(
                 else fiber_structure["angle"].values
             ),
             distances=distances if boundary_measurement else np.array([]),
-            output_directory=output_directory,
-            img_name=img_name,
             tif_boundary=tif_boundary,
             boundary_measurement=boundary_measurement,
             num_sections=num_sections,
             advanced_options=advanced_options,
         )
+        images["heatmap"] = heatmap
 
-    # plt.show()
+    tables = {"histogram": histogram}
+    if fib_feat_df is not None:
+        tables["fiber_features"] = fib_feat_df
+    if heatmap_values is not None:
+        tables["heatmap_values"] = heatmap_values
+    if boundary_summary is not None:
+        tables["boundary_summary"] = boundary_summary
+        tables["boundary_measurements"] = boundary_measurements
 
-    results = {"images": images, "image_name": img_name}
+    results = {
+        "image_name": img_name,
+        "slice_num": slice_num,
+        "num_sections": num_sections,
+        "images": images,
+        "tables": tables,
+        "boundary_roi_details": boundary_roi_details,
+    }
     if fib_feat_df is not None:
         results["fib_feat_df"] = fib_feat_df
+    return results
 
-    return results if images or fib_feat_df is not None else None
+
+def _require_output_directory(output_directory):
+    """Return a filesystem path, or raise if saving was requested without one."""
+    if output_directory is None or str(output_directory).strip() == "":
+        raise ValueError(
+            "output_directory is required to save process_image results. "
+            "Pass a directory path, or call process_image to keep results in memory."
+        )
+    return os.fspath(output_directory)
+
+
+def save_process_image_results(results, output_directory):
+    """Write images and tables from :func:`process_image` into ``output_directory``.
+
+    Parameters
+    ----------
+    results : dict
+        Return value of :func:`process_image`.
+    output_directory : str or path-like
+        Directory that receives the TIFF, CSV, and Excel files.
+
+    Returns
+    -------
+    dict
+        ``image_paths`` and ``table_paths`` map result keys to written paths.
+
+    Raises
+    ------
+    ValueError
+        If ``output_directory`` is missing or blank.
+    """
+    output_directory = _require_output_directory(output_directory)
+    os.makedirs(output_directory, exist_ok=True)
+    image_name = results["image_name"]
+    images = results.get("images", {})
+    tables = results.get("tables", {})
+
+    image_suffixes = {
+        "reconstruction": "reconstructed",
+        "overlay": "overlay",
+        "heatmap": "procmap",
+    }
+    image_paths = {}
+    for key, suffix in image_suffixes.items():
+        image = images.get(key)
+        if image is None:
+            continue
+        path = os.path.join(output_directory, f"{image_name}_{suffix}.tiff")
+        Image.fromarray(image).save(path)
+        image_paths[key] = path
+
+    table_paths = {}
+    if "fiber_features" in tables:
+        path = os.path.join(output_directory, f"{image_name}_FiberFeatures.xlsx")
+        format_df_to_excel(tables["fiber_features"], path, sheet_name="Fiber Features")
+        table_paths["fiber_features"] = path
+    if "histogram" in tables:
+        path = os.path.join(output_directory, f"{image_name}_hist.csv")
+        np.savetxt(
+            path,
+            tables["histogram"][["bin_center", "count"]].to_numpy(dtype=float),
+            delimiter=",",
+            fmt="%.6f",
+        )
+        table_paths["histogram"] = path
+    if "heatmap_values" in tables:
+        path = os.path.join(output_directory, f"{image_name}_values.csv")
+        np.savetxt(path, tables["heatmap_values"].to_numpy(dtype=float), delimiter=",")
+        table_paths["heatmap_values"] = path
+
+    roi_details = results.get("boundary_roi_details") or {}
+    if "boundary_summary" in tables or roi_details:
+        path = os.path.join(output_directory, f"{image_name}_BoundaryMeasurements.xlsx")
+        if os.path.exists(path):
+            os.remove(path)
+        summary = tables.get("boundary_summary")
+        if summary is None:
+            summary = pd.DataFrame()
+        format_df_to_excel(summary, path, sheet_name="Boundary Summary")
+        for roi_id in sorted(roi_details):
+            frame = roi_details[roi_id]
+            if frame is None or frame.empty:
+                continue
+            format_df_to_excel(
+                frame,
+                path,
+                sheet_name=f"ROI {roi_id} Details",
+                mode="a",
+            )
+        table_paths["boundary_measurements"] = path
+
+    return {"image_paths": image_paths, "table_paths": table_paths}
 
 
 def process_image_to_files(
@@ -387,8 +487,14 @@ def process_image_to_files(
     boundary_params: Optional[BoundaryParameters] = None,
     advanced_options: Optional[AdvancedAnalysisOptions] = None,
 ):
-    """Run :func:`process_image` and save its returned image arrays as TIFFs."""
-    os.makedirs(output_params.output_directory, exist_ok=True)
+    """Run :func:`process_image` and save its images and tables to disk.
+
+    Raises
+    ------
+    ValueError
+        If ``output_params.output_directory`` is missing or blank.
+    """
+    _require_output_directory(output_params.output_directory)
     results = process_image(
         image_params=image_params,
         fiber_params=fiber_params,
@@ -398,24 +504,9 @@ def process_image_to_files(
     )
     if results is None:
         return None
-
-    suffixes = {
-        "reconstruction": "reconstructed",
-        "overlay": "overlay",
-        "heatmap": "procmap",
-    }
-    image_paths = {}
-    for key, suffix in suffixes.items():
-        image = results["images"].get(key)
-        if image is None:
-            continue
-        path = os.path.join(
-            output_params.output_directory,
-            f"{results['image_name']}_{suffix}.tiff",
-        )
-        Image.fromarray(image).save(path)
-        image_paths[key] = path
-    results["image_paths"] = image_paths
+    saved = save_process_image_results(results, output_params.output_directory)
+    results["image_paths"] = saved["image_paths"]
+    results["table_paths"] = saved["table_paths"]
     return results
 
 
@@ -724,7 +815,7 @@ def analyze_global_boundary(
 
 
 def process_tiff_boundary_rois(
-    coordinates, fiber_structure, distance_threshold, img, output_directory, img_name
+    coordinates, fiber_structure, distance_threshold, img
 ):
     """
     Process multiple ROIs for TIFF boundary analysis in parallel.
@@ -739,15 +830,13 @@ def process_tiff_boundary_rois(
         Distance threshold for fiber selection
     img : ndarray
         Image array
-    output_directory : str
-        Output directory
-    img_name : str
-        Image name
 
     Returns
     -------
     tuple
-        (roi_measurement_details, roi_summary_details, save_boundary_width_measurements)
+        ``(roi_measurement_details, roi_summary_details, roi_details_by_id)``.
+        ``roi_details_by_id`` maps a 1-based ROI index to that ROI's measurement
+        table. Empty ROIs are omitted.
     """
     print(
         "Calculate relative angles of fibers within the specified distance to each boundary, including"
@@ -755,12 +844,6 @@ def process_tiff_boundary_rois(
     print(" 1) angle to the nearest point on the boundary")
     print(" 2) angle to the boundary mask orientation")
     print(" 3) angle to the line connecting the fiber center and boundary mask center")
-
-    save_boundary_width_measurements = os.path.join(
-        output_directory, f"{img_name}_BoundaryMeasurements.xlsx"
-    )
-    if os.path.isfile(save_boundary_width_measurements):
-        os.remove(save_boundary_width_measurements)
 
     roi_measurement_details_cols = [
         "angle_to_boundary_edge",
@@ -787,16 +870,7 @@ def process_tiff_boundary_rois(
         "number_of_fibers",
     ]
     roi_summary_details = pd.DataFrame(columns=roi_summary_cols)
-
-    # Delete existing file if it exists to start fresh
-    if os.path.exists(save_boundary_width_measurements):
-        os.remove(save_boundary_width_measurements)
-
-    format_df_to_excel(
-        roi_summary_details,
-        save_boundary_width_measurements,
-        sheet_name="Boundary Summary",
-    )
+    roi_details_by_id = {}
 
     # Process ROIs in parallel
     print(f"Processing {len(coordinates)} ROIs in parallel...")
@@ -816,7 +890,6 @@ def process_tiff_boundary_rois(
     t_roi_end = time.perf_counter()
     print(f"⏱️  ROI processing took: {t_roi_end - t_roi_start:.2f}s")
 
-    # Collect results sequentially (file I/O must be sequential)
     for roi_index, roi_measurements, summary_row in results:
         roi_measurement_details, roi_summary_details = concat_roi_df(
             roi_measurements,
@@ -824,31 +897,13 @@ def process_tiff_boundary_rois(
             roi_summary_details,
             summary_row,
         )
-
-        # Detailed measurements for each individual ROI
         if roi_measurements is not None and not roi_measurements.empty:
-            format_df_to_excel(
-                roi_measurements,
-                save_boundary_width_measurements,
-                sheet_name=f"ROI {roi_index + 1} Details",
-                mode="a",
-            )
+            roi_details_by_id[roi_index + 1] = roi_measurements
 
-        format_df_to_excel(
-            roi_summary_details,
-            save_boundary_width_measurements,
-            sheet_name="Boundary Summary",
-            mode="a",
-        )
-
-    return (
-        roi_measurement_details,
-        roi_summary_details,
-        save_boundary_width_measurements,
-    )
+    return roi_measurement_details, roi_summary_details, roi_details_by_id
 
 
-def save_fiber_features(
+def build_fiber_features(
     fiber_structure,
     fiber_key,
     total_length_list,
@@ -859,13 +914,9 @@ def save_fiber_features(
     alignment_df,
     measured_boundary,
     boundary_measurement,
-    output_directory,
-    img_name,
-    num_sections,
-    slice_num,
 ):
     """
-    Save fiber features to Excel file.
+    Build the fiber-feature table.
 
     Parameters
     ----------
@@ -889,21 +940,13 @@ def save_fiber_features(
         Boundary measurements
     boundary_measurement : bool
         Whether boundary measurement was performed
-    output_directory : str
-        Output directory
-    img_name : str
-        Image name
-    num_sections : int
-        Number of sections in stack
-    slice_num : int
-        Current slice number
 
     Returns
     -------
     pd.DataFrame
         Fiber features dataframe with all computed features
     """
-    print("Saving fiber features...")
+    print("Building fiber features...")
 
     # Build fiber features DataFrame with descriptive column names
     fib_feat_data = {
@@ -977,17 +1020,6 @@ def save_fiber_features(
         for col_name in boundary_cols:
             fib_feat_df[col_name] = np.nan
 
-    # Save fiber features to Excel
-    if num_sections > 1:
-        save_fib_feat = os.path.join(
-            output_directory, f"{img_name}_s{slice_num}_FiberFeatures.xlsx"
-        )
-    else:
-        save_fib_feat = os.path.join(output_directory, f"{img_name}_FiberFeatures.xlsx")
-
-    format_df_to_excel(fib_feat_df, save_fib_feat, sheet_name="Fiber Features")
-    print(f"Saved fiber features to {save_fib_feat}")
-
     return fib_feat_df
 
 
@@ -1019,18 +1051,16 @@ def generate_reconstruction(img, curvelet_coefficients, backend=None):
     return recon.astype(np.float32)
 
 
-def save_histogram(
+def compute_histogram(
     fiber_structure,
     nearest_angles,
     in_curvs_flag,
     boundary_measurement,
     tif_boundary,
     bins,
-    output_directory,
-    img_name,
 ):
     """
-    Create and save histogram of fiber angles.
+    Build the fiber-angle histogram table.
 
     Parameters
     ----------
@@ -1046,10 +1076,11 @@ def save_histogram(
         Boundary type (0=none, 1/2=CSV, 3=TIFF)
     bins : ndarray
         Histogram bins
-    output_directory : str
-        Output directory
-    img_name : str
-        Image name
+
+    Returns
+    -------
+    pd.DataFrame
+        Columns ``bin_center`` and ``count``, in the same order previously written to CSV.
     """
     # Determine which angles to use
     if boundary_measurement:
@@ -1077,31 +1108,10 @@ def save_histogram(
     # Create histogram
     n, bin_edges = np.histogram(values, bins=bins)
 
-    # Calculate bin centers (like MATLAB's hist)
-    xout = (bin_edges[:-1] + bin_edges[1:]) / 2
-
-    # Prepare histogram data (frequency and bin centers)
-    hist_data = np.vstack([n, xout])
-
-    # Save histogram
-    save_hist = os.path.join(output_directory, f"{img_name}_hist.csv")
-
-    # Circularly shift by 1 (equivalent to MATLAB circshift)
-    temp_hist = np.roll(hist_data, 1, axis=0)
-
-    # Save transposed (rows become columns)
-    np.savetxt(save_hist, temp_hist.T, delimiter=",", fmt="%.6f")
-    print(f"Saved histogram to {save_hist}")
-
-    # Plot histogram
-    counts = hist_data[0]
-    bin_centers = hist_data[1]
-
-    plt.figure()
-    plt.bar(bin_centers, counts, width=(bin_centers[1] - bin_centers[0]))
-    plt.xlabel("Value")
-    plt.ylabel("Count")
-    plt.title("Histogram")
+    # Bin centers match MATLAB hist. Column order matches the old circshift CSV:
+    # center, then count.
+    bin_center = (bin_edges[:-1] + bin_edges[1:]) / 2
+    return pd.DataFrame({"bin_center": bin_center, "count": n})
 
 
 def _figure_to_rgb_array(fig):
@@ -1120,8 +1130,6 @@ def generate_overlay(
     out_curvs_flag,
     nearest_angles,
     measured_boundary,
-    output_directory,
-    img_name,
     fiber_mode,
     tif_boundary,
     boundary_measurement,
@@ -1129,7 +1137,7 @@ def generate_overlay(
     num_sections,
 ):
     """
-    Generate and save fiber overlay visualization.
+    Generate the fiber overlay visualization.
 
     Parameters
     ----------
@@ -1147,10 +1155,6 @@ def generate_overlay(
         Fiber angles relative to boundary
     measured_boundary : pd.DataFrame
         Boundary point measurements
-    output_directory : str
-        Output directory
-    img_name : str
-        Image name
     fiber_mode : int
         Fiber processing method (0=curvelet, 1/2/3=FIRE)
     tif_boundary : int
@@ -1277,15 +1281,13 @@ def generate_heatmap(
     in_curvs_flag,
     angles,
     distances,
-    output_directory,
-    img_name,
     tif_boundary,
     boundary_measurement,
     num_sections,
     advanced_options,
 ):
     """
-    Generate and save a heatmap showing fiber alignment patterns.
+    Generate a heatmap of fiber alignment and the values behind it.
 
     Parameters
     ----------
@@ -1299,10 +1301,6 @@ def generate_heatmap(
         Fiber angles (relative to boundary if boundary_measurement=True)
     distances : ndarray
         Distances to boundary
-    output_directory : str
-        Output directory
-    img_name : str
-        Image name
     tif_boundary : int
         Boundary type (0=none, 1/2=CSV, 3=TIFF)
     boundary_measurement : bool
@@ -1311,6 +1309,12 @@ def generate_heatmap(
         Number of sections in stack
     advanced_options : dict
         Advanced options including heatmap parameters
+
+    Returns
+    -------
+    tuple
+        ``(heatmap_rgb, values_df)``. ``values_df`` has ``angle`` and, for boundary
+        modes that have distances, ``distance``.
     """
 
     print("Plotting map")
@@ -1381,46 +1385,26 @@ def generate_heatmap(
     heatmap = _figure_to_rgb_array(fig)
     plt.close(fig)
 
-    # Save values CSV
-    save_values = os.path.join(output_directory, f"{img_name}_values.csv")
     if tif_boundary == 3:  # TIFF boundary
         values_data = np.column_stack([map_angles, distances[in_curvs_flag]])
     elif tif_boundary in [1, 2]:  # CSV boundary
         values_data = (
             np.column_stack([map_angles, distances[in_curvs_flag]])
             if len(distances) > 0
-            else map_angles.reshape(-1, 1)
+            else np.asarray(map_angles).reshape(-1, 1)
         )
     else:  # No boundary
-        values_data = map_angles.reshape(-1, 1)
+        values_data = np.asarray(map_angles).reshape(-1, 1)
 
-    np.savetxt(save_values, values_data, delimiter=",")
-    print(f"Saved values to {save_values}")
-    return heatmap
+    values_data = np.asarray(values_data, dtype=float)
+    if values_data.ndim == 1:
+        values_data = values_data.reshape(-1, 1)
+    columns = ["angle", "distance"] if values_data.shape[1] == 2 else ["angle"]
+    return heatmap, pd.DataFrame(values_data, columns=columns)
 
 
-def save_roi_tif_file(
-    img, coordinates, fiber_structure, output_directory, img_name, fiber_len=5
-):
-    """
-    Save ROI and fiber positions to a TIFF file.
-
-    Parameters
-    ----------
-    img : ndarray
-        2D image array to display as background.
-    coordinates : dict
-        Dictionary of ROI coordinates.
-    fiber_structure : pd.DataFrame
-        DataFrame containing fiber information with columns:
-        center_row/center_1, center_col/center_2, angle.
-    output_directory : str
-        Directory where the TIFF file will be saved.
-    img_name : str
-        Name of the image (used for output filename).
-    fiber_len : int, optional
-        Length of fiber lines to draw (default 5).
-    """
+def generate_roi_overlay(img, coordinates, fiber_structure, fiber_len=5):
+    """Draw ROI outlines and fiber positions. Returns an RGB array."""
     # Create figure
     fig, ax = plt.subplots(figsize=(img.shape[1] / 100, img.shape[0] / 100), dpi=100)
     ax.imshow(img, cmap="gray")
@@ -1469,13 +1453,23 @@ def save_roi_tif_file(
 
         ax.plot([start_x, end_x], [start_y, end_y], "g-", linewidth=0.5)
 
-    # Save figure
-    save_bf_figures = os.path.join(
-        output_directory, f"{img_name}_BoundaryFiberPositions.tif"
-    )
     plt.tight_layout(pad=0)
-    plt.savefig(save_bf_figures, dpi=200, bbox_inches="tight", pad_inches=0)
+    overlay = _figure_to_rgb_array(fig)
     plt.close(fig)
+    return overlay
+
+
+def save_roi_tif_file(
+    img, coordinates, fiber_structure, output_directory, img_name, fiber_len=5
+):
+    """Save ROI and fiber positions to ``{img_name}_BoundaryFiberPositions.tif``."""
+    output_directory = _require_output_directory(output_directory)
+    os.makedirs(output_directory, exist_ok=True)
+    path = os.path.join(output_directory, f"{img_name}_BoundaryFiberPositions.tif")
+    Image.fromarray(
+        generate_roi_overlay(img, coordinates, fiber_structure, fiber_len=fiber_len)
+    ).save(path)
+    return path
 
 
 def concat_roi_df(

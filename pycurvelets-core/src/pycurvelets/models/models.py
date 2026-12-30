@@ -127,9 +127,16 @@ class FiberAnalysisParameters:
 
 @dataclass
 class OutputControlParameters:
-    """Control flags for output generation."""
+    """Control flags for output generation.
 
-    output_directory: str = "."
+    ``output_directory`` is used only by
+    :func:`pycurvelets.process_image.process_image_to_files` and
+    :func:`pycurvelets.process_image.save_process_image_results`.
+    :func:`pycurvelets.process_image.process_image` ignores it and returns
+    results in memory.
+    """
+
+    output_directory: Optional[str] = None
     make_associations: bool = False
     make_map: bool = False
     make_overlay: bool = False

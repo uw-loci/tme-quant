@@ -186,3 +186,34 @@ def test_shg_he_registration_patient02(
         f"[{case_id}] ppm={pixelpermicron}: MAE={mae:.2f} exceeds {_MAX_MAE_UINT8_MATLAB} "
         f"(PSNR={metrics['psnr']:.2f}, SSIM={metrics['ssim']:.4f}, pipeline={matlab_reg})"
     )
+
+
+def test_shg_he_registration_does_not_save_by_default(tmp_path, monkeypatch):
+    """The library entry point keeps the registered image in memory."""
+    import pycurvelets.SHG_HE_registration as registration
+    from pycurvelets.SHG_HE_registration import BDcreation_reg2
+
+    monkeypatch.setattr(
+        registration,
+        "_shg_he_registration_core",
+        lambda *args, **kwargs: (np.zeros((2, 2, 3)), "itk_v3_matlab_parity", {}),
+    )
+    saved = []
+    monkeypatch.setattr(
+        registration.io, "imsave", lambda *args, **kwargs: saved.append(args)
+    )
+    params = SHGHERegistrationParameters(
+        HEfilepath=str(tmp_path),
+        HEfilename="patient.tif",
+        pixelpermicron=2.0,
+        SHGfilepath=str(tmp_path),
+    )
+
+    result = shg_he_registration(params)
+
+    assert isinstance(result, np.ndarray)
+    assert saved == []
+    assert list(tmp_path.iterdir()) == []
+
+    BDcreation_reg2(params)
+    assert saved, "BDcreation_reg2 keeps the MATLAB script's save behavior"

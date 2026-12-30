@@ -26,10 +26,10 @@ from ._he_bdc_reg1 import DEFAULT_KMEANS_SEED
 class TumorAnnotationFromHEParameters:
     """Inputs for :func:`tumor_annotation_from_he`.
 
-    ``@dataclass`` generates the constructor. Pass the four required
-    paths and the resolution; ``annotation_method`` and ``kmeans_seed``
-    have defaults. A dict is not accepted: unknown keys would otherwise
-    reach the annotation call unchecked.
+    ``@dataclass`` generates the constructor. Pass the H&E directory, file
+    name, and resolution. ``SHGfilepath`` defaults to an empty string, and
+    ``annotation_method`` and ``kmeans_seed`` have defaults. A dict is not
+    accepted: unknown keys would otherwise reach the annotation call unchecked.
 
     Attributes
     ----------
@@ -40,9 +40,10 @@ class TumorAnnotationFromHEParameters:
     pixelpermicron : float
         Resolution of the registered image. Mask areas and structuring
         elements are computed from this value.
-    SHGfilepath : str
+    SHGfilepath : str, optional
         Directory whose ``CA_Boundary`` folder receives the saved mask.
         When it is empty, the mask is written under ``HEfilepath`` instead.
+        Default is ``""``.
     annotation_method : {'hsv', 'rgb_kmeans'}, optional
         ``'hsv'`` is ``BDcreationHE2.m``. ``'rgb_kmeans'`` is ``BDcreationHE.m``.
         Default is ``'rgb_kmeans'``.
@@ -69,7 +70,7 @@ class TumorAnnotationFromHEParameters:
     HEfilepath: str
     HEfilename: str
     pixelpermicron: float
-    SHGfilepath: str
+    SHGfilepath: str = ""
     # "rgb_kmeans" (default): BDcreationHE.m decorrstretch + RGB k-means path.
     # "hsv": BDcreationHE2.m HSV path.
     annotation_method: str = "rgb_kmeans"
@@ -189,7 +190,7 @@ def _save_mask(path: str | Path, image: np.ndarray) -> None:
 
 def tumor_annotation_from_he(
     params: TumorAnnotationFromHEParameters,
-    save_output: bool = True,
+    save_output: bool = False,
     return_debug: bool = False,
 ) -> np.ndarray | tuple[np.ndarray, dict[str, Any]]:
     """Build a tumor-boundary mask from an already-registered H&E image.
@@ -207,7 +208,7 @@ def tumor_annotation_from_he(
     params : TumorAnnotationFromHEParameters
         Paths, resolution, method, and k-means seed.
     save_output : bool, optional
-        Write the mask TIFF. Default is true.
+        Write the mask TIFF. Default is false.
     return_debug : bool, optional
         When true, also return the intermediate arrays (adjusted image,
         masks, cluster labels). Default is false.
